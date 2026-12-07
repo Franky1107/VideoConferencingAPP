@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import Chat from './Chat.jsx';
 import { connectRoom } from './media.js';
+import * as I from './icons.jsx';
+
+const isWide = () => matchMedia('(min-width: 801px)').matches;
+const canCapture = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia; // phones can't share or record the screen
 
 const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
 const EMOJIS = ['👍', '👏', '😂', '❤️', '🎉', '😮'];
 
 const videoSender = (pc) => pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video')?.sender;
 
-function Video({ stream, muted, label, off, speaking, hand, reactions = [] }) {
+function Video({ stream, muted, label, off, speaking, hand, screen, reactions = [] }) {
   const ref = useRef();
   useEffect(() => { if (ref.current) ref.current.srcObject = stream ?? null; }, [stream]);
   return (
-    <div className={`tile ${speaking ? 'speaking' : ''}`}>
+    <div className={`tile ${speaking ? 'speaking' : ''} ${screen ? 'screen' : ''}`}>
       <video ref={ref} autoPlay playsInline muted={muted} className={off ? 'hidden' : ''} />
       {off && <div className="avatar">{label[0]?.toUpperCase()}</div>}
       {hand && <span className="hand" aria-label="Hand raised">✋</span>}
@@ -71,9 +75,12 @@ export default function Room({ roomId, name, stream, onLeave }) {
   const [recording, setRecording] = useState(false);
   const [messages, setMessages] = useState([]);
   const [unread, setUnread] = useState(0);
-  const [panel, setPanel] = useState('chat'); // 'chat' | 'people' | null
+  const [panel, setPanel] = useState(() => (isWide() ? 'chat' : null)); // 'chat' | 'people' | null
   const [reactions, setReactions] = useState([]); // { key, from, emoji }
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef();
   const [error, setError] = useState('');
   const panelRef = useRef(panel);
   panelRef.current = panel;
@@ -268,6 +275,34 @@ export default function Room({ roomId, name, stream, onLeave }) {
     if (p === 'chat') setUnread(0);
   };
 
+  const flash = (msg) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2500);
+  };
+
+  const invite = async () => {
+    const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(roomId)}`;
+    // Phones: open the native share sheet (WhatsApp, Messages, ...).
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ title: 'Join my MeetUp call', url }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // The Clipboard API is blocked in some browsers and contexts; fall back to a hidden textarea.
+      const ta = Object.assign(document.createElement('textarea'), { value: url, readOnly: true });
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (!ok) return window.prompt('Copy this invite link:', url);
+    }
+    flash('Invite link copied');
+  };
+
   const leave = () => {
     history.replaceState(null, '', location.pathname);
     onLeave();
@@ -277,25 +312,27 @@ export default function Room({ roomId, name, stream, onLeave }) {
   const myStream = sharing ? screenRef.current : localRef.current;
   const speaker = useActiveSpeaker([['me', localRef.current], ...peerList.map(([id, p]) => [id, p.stream])]);
   const reactionsFor = (id) => reactions.filter((r) => r.from === id);
-  const flags = (s = {}) => `${s.screen ? ' · sharing' : ''}${s.audio === false ? ' · muted' : ''}`;
+  const flags = (s = {}) => `${s.screen ? ', sharing' : ''}${s.audio === false ? ', muted' : ''}`;
 
   return (
     <div className={`room ${panel ? 'with-panel' : ''}`}>
-      <header>
-        <strong>Room: {roomId}</strong>
-        <span>{peerList.length + 1} in call</span>
-        {recording && <span className="rec" role="status">● REC</span>}
-        <button className="ghost" onClick={() => navigator.clipboard?.writeText(location.href)}>Copy invite link</button>
+      <header className="topbar">
+        <span className="wordmark">MeetUp</span>
+        <span className="room-name" title={roomId}>{roomId}</span>
+        <span className="count">{peerList.length + 1} in call</span>
+        {recording && <span className="rec" role="status">Recording</span>}
+        <button type="button" className="invite" onClick={invite}><I.Link /><span>Invite</span></button>
       </header>
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      <section className={`grid n${Math.min(peerList.length + 1, 4)}`}>
+      <section className={`grid n${Math.min(peerList.length + 1, 4)}`} aria-label="Participants">
         <Video
           stream={myStream}
           muted
           label={`${name} (you)${flags({ screen: sharing, audio: audioOn })}`}
           off={!sharing && !videoOn}
+          screen={sharing}
           speaking={speaker === 'me'}
           hand={hand}
           reactions={reactionsFor(myId)}
@@ -306,6 +343,7 @@ export default function Room({ roomId, name, stream, onLeave }) {
             stream={p.stream}
             label={`${p.name}${flags(p.state)}`}
             off={!p.state?.screen && p.state?.video === false}
+            screen={p.state?.screen}
             speaking={speaker === id}
             hand={p.state?.hand}
             reactions={reactionsFor(id)}
@@ -313,39 +351,58 @@ export default function Room({ roomId, name, stream, onLeave }) {
         ))}
       </section>
 
-      <nav className="controls">
-        <button onClick={() => toggleTrack('audio', setAudioOn)} className={audioOn ? '' : 'off'} aria-pressed={!audioOn}>{audioOn ? 'Mute' : 'Unmute'}</button>
-        <button onClick={() => toggleTrack('video', setVideoOn)} className={videoOn ? '' : 'off'} aria-pressed={!videoOn}>{videoOn ? 'Stop video' : 'Start video'}</button>
-        <button onClick={toggleShare} className={sharing ? 'active' : ''} aria-pressed={sharing}>{sharing ? 'Stop sharing' : 'Share screen'}</button>
-        <button onClick={toggleHand} className={hand ? 'active' : ''} aria-pressed={hand}>{hand ? 'Lower hand' : 'Raise hand'}</button>
-        <div className="emoji-wrap">
-          <button onClick={() => setEmojiOpen((o) => !o)} aria-expanded={emojiOpen}>React</button>
-          {emojiOpen && (
-            <div className="emoji-menu" role="menu">
-              {EMOJIS.map((e) => <button key={e} role="menuitem" onClick={() => react(e)} aria-label={`React ${e}`}>{e}</button>)}
-            </div>
+      <nav className="dock" aria-label="Call controls">
+        <I.Ctl icon={audioOn ? <I.Mic /> : <I.MicOff />} label={audioOn ? 'Mute' : 'Unmute'} state={audioOn ? '' : 'off'} aria-pressed={!audioOn} onClick={() => toggleTrack('audio', setAudioOn)} />
+        <I.Ctl icon={videoOn ? <I.Cam /> : <I.CamOff />} label={videoOn ? 'Stop video' : 'Start video'} state={videoOn ? '' : 'off'} aria-pressed={!videoOn} onClick={() => toggleTrack('video', setVideoOn)} />
+
+        {/* Inline on desktop; a pop-up menu behind "More" on phones. */}
+        <div
+          className={`secondary ${moreOpen ? 'open' : ''}`}
+          onClick={(e) => { if (e.target.closest('button') && !e.target.closest('[aria-expanded]')) setMoreOpen(false); }}
+        >
+          {canCapture && <I.Ctl icon={<I.Screen />} label={sharing ? 'Stop sharing' : 'Share screen'} state={sharing ? 'on' : ''} aria-pressed={sharing} onClick={toggleShare} />}
+          <I.Ctl icon={<I.Hand />} label={hand ? 'Lower hand' : 'Raise hand'} state={hand ? 'on' : ''} aria-pressed={hand} onClick={toggleHand} />
+          <div className="emoji-wrap">
+            <I.Ctl icon={<I.Smile />} label="React" state={emojiOpen ? 'on' : ''} aria-expanded={emojiOpen} onClick={() => setEmojiOpen((o) => !o)} />
+            {emojiOpen && (
+              <div className="emoji-menu" role="menu">
+                {EMOJIS.map((e) => <button type="button" key={e} role="menuitem" onClick={() => react(e)} aria-label={`React ${e}`}>{e}</button>)}
+              </div>
+            )}
+          </div>
+          {canCapture && typeof MediaRecorder !== 'undefined' && (
+            <I.Ctl icon={<I.Rec />} label={recording ? 'Stop recording' : 'Record'} state={recording ? 'off' : ''} aria-pressed={recording} onClick={toggleRecording} />
           )}
         </div>
-        <button onClick={toggleRecording} className={recording ? 'off' : ''} aria-pressed={recording}>{recording ? 'Stop recording' : 'Record'}</button>
-        <button onClick={() => openPanel('people')} aria-pressed={panel === 'people'}>People ({peerList.length + 1})</button>
-        <button onClick={() => openPanel('chat')} aria-pressed={panel === 'chat'}>Chat{unread ? ` (${unread})` : ''}</button>
-        <button onClick={leave} className="danger">Leave</button>
+        <I.Ctl icon={<I.More />} label="More" className="more-toggle" state={moreOpen ? 'on' : ''} aria-expanded={moreOpen} onClick={() => { setMoreOpen((o) => !o); setEmojiOpen(false); }} />
+
+        <I.Ctl icon={<I.Users />} label="People" state={panel === 'people' ? 'on' : ''} aria-pressed={panel === 'people'} onClick={() => openPanel('people')} />
+        <I.Ctl icon={<I.Chat />} label="Chat" state={panel === 'chat' ? 'on' : ''} aria-pressed={panel === 'chat'} badge={unread} onClick={() => openPanel('chat')} />
+        <button type="button" className="leave" onClick={leave} aria-label="Leave call"><I.Leave /><span>Leave</span></button>
       </nav>
 
-      {panel === 'chat' && <Chat messages={messages} selfId={myId} onSend={(text) => socketRef.current?.send({ type: 'chat', text })} />}
-      {panel === 'people' && (
-        <aside className="chat people">
-          <h2>People</h2>
-          <ul>
-            {[[myId, { name: `${name} (you)`, state: { audio: audioOn, hand, screen: sharing } }], ...peerList].map(([id, p]) => (
-              <li key={id ?? 'me'}>
-                <span>{p.state?.hand && '✋ '}{p.name}</span>
-                <span className="meta">{p.state?.screen ? 'sharing · ' : ''}{p.state?.audio === false ? 'muted' : 'mic on'}</span>
-              </li>
-            ))}
-          </ul>
+      {panel && (
+        <aside className="panel" aria-label={panel === 'chat' ? 'Chat' : 'People'}>
+          <header>
+            <h2>{panel === 'chat' ? 'Chat' : `People (${peerList.length + 1})`}</h2>
+            <button type="button" className="close" onClick={() => setPanel(null)} aria-label={`Close ${panel}`}><I.X /></button>
+          </header>
+          {panel === 'chat' ? (
+            <Chat messages={messages} selfId={myId} onSend={(text) => socketRef.current?.send({ type: 'chat', text })} />
+          ) : (
+            <ul className="people">
+              {[[myId, { name: `${name} (you)`, state: { audio: audioOn, hand, screen: sharing } }], ...peerList].map(([id, p]) => (
+                <li key={id ?? 'me'}>
+                  <span>{p.state?.hand && '✋ '}{p.name}</span>
+                  <span className="meta">{p.state?.screen ? 'Sharing, ' : ''}{p.state?.audio === false ? 'muted' : 'mic on'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </aside>
       )}
+
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

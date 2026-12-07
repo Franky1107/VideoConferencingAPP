@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Room from './Room.jsx';
 import { getLocalStream } from './media.js';
+import * as I from './icons.jsx';
 
 const randomRoom = () => Math.random().toString(36).slice(2, 8);
 
@@ -73,18 +74,28 @@ function PreJoin({ name, setName, roomId, setRoomId, onJoin }) {
   return (
     <main className="home">
       <h1>MeetUp</h1>
-      <p className="tagline">Real-time video calls with chat, screen sharing and recording.</p>
+      <p className="tagline">Video calls for small groups, right in your browser. Check your camera and mic, then join.</p>
       <form onSubmit={submit} className="card prejoin">
         <div className="preview tile">
           <video ref={videoRef} autoPlay playsInline muted className={hasVideo && videoOn ? '' : 'hidden'} />
           {!(hasVideo && videoOn) && <div className="avatar">{(name.trim() || 'G')[0].toUpperCase()}</div>}
           <div className="preview-controls">
-            <button type="button" onClick={() => toggle('audio', audioOn, setAudioOn)} disabled={!hasAudio} className={audioOn && hasAudio ? '' : 'off'} aria-pressed={!audioOn}>
-              {hasAudio ? (audioOn ? 'Mic on' : 'Mic off') : 'No mic'}
-            </button>
-            <button type="button" onClick={() => toggle('video', videoOn, setVideoOn)} disabled={!hasVideo} className={videoOn && hasVideo ? '' : 'off'} aria-pressed={!videoOn}>
-              {hasVideo ? (videoOn ? 'Camera on' : 'Camera off') : 'No camera'}
-            </button>
+            <I.Ctl
+              icon={audioOn && hasAudio ? <I.Mic /> : <I.MicOff />}
+              label={hasAudio ? (audioOn ? 'Mic on' : 'Mic off') : 'No mic'}
+              state={audioOn && hasAudio ? '' : 'off'}
+              disabled={!hasAudio}
+              aria-pressed={!audioOn}
+              onClick={() => toggle('audio', audioOn, setAudioOn)}
+            />
+            <I.Ctl
+              icon={videoOn && hasVideo ? <I.Cam /> : <I.CamOff />}
+              label={hasVideo ? (videoOn ? 'Camera on' : 'Camera off') : 'No camera'}
+              state={videoOn && hasVideo ? '' : 'off'}
+              disabled={!hasVideo}
+              aria-pressed={!videoOn}
+              onClick={() => toggle('video', videoOn, setVideoOn)}
+            />
           </div>
         </div>
         <div className="fields">

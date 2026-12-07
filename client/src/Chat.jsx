@@ -15,13 +15,13 @@ export default function Chat({ messages, selfId, onSend }) {
   };
 
   return (
-    <aside className="chat">
-      <h2>Chat</h2>
+    <div className="chat">
       <ul aria-live="polite">
+        {messages.length === 0 && <li className="empty">No messages yet. Say hello to the room.</li>}
         {messages.map((m, i) => (
           <li key={i} className={m.from === selfId ? 'mine' : ''}>
             <span className="meta">
-              {m.from === selfId ? 'You' : m.name} · {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {m.from === selfId ? 'You' : m.name}, {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
             <p>{m.text}</p>
           </li>
@@ -29,9 +29,9 @@ export default function Chat({ messages, selfId, onSend }) {
         <li ref={endRef} />
       </ul>
       <form onSubmit={submit}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message" maxLength={1000} aria-label="Message" />
-        <button type="submit">Send</button>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the room" maxLength={1000} aria-label="Message" />
+        <button type="submit" className="send">Send</button>
       </form>
-    </aside>
+    </div>
   );
 }
