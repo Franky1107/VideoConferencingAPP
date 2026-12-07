@@ -1,14 +1,19 @@
 {
   "name": "video-conferencing-app",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Real-time video conferencing with WebRTC, Socket.io, Node.js and React",
+  "type": "module",
+  "description": "Real-time video conferencing with WebRTC, React and Cloudflare Durable Objects",
   "scripts": {
-    "postinstall": "npm --prefix server install && npm --prefix client install",
-    "dev:server": "npm --prefix server run dev",
+    "postinstall": "npm --prefix client install",
     "dev:client": "npm --prefix client run dev",
+    "dev:worker": "wrangler dev --port 8787",
     "build": "npm --prefix client run build",
-    "start": "npm --prefix server start",
-    "test": "npm --prefix server test"
+    "preview": "npm run build && wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --test --test-force-exit worker/room.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.40.0"
   }
 }
